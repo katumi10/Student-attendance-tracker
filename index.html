@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Daily Course Attendance Tracker</title>
+    <!-- Tailwind CSS CDN for modern, responsive styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        :root {
+            --primary-color: #2563eb; /* Blue 600 */
+        }
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+        }
+        .bg-primary { background-color: var(--primary-color); }
+        .text-primary { color: var(--primary-color); }
+        
+        /* Ensure the checkbox color is correct */
+        input[type="checkbox"] {
+            color: var(--primary-color);
+            border-color: #d1d5db; /* gray-300 */
+        }
+        input[type="checkbox"]:checked {
+            background-color: var(--primary-color);
+            border-color: var(--primary-color);
+        }
+        
+        /* Make table body scrollable and fix header */
+        #studentsTableBody {
+            display: block;
+            max-height: 55vh; 
+            overflow-y: auto;
+        }
+        #studentsTable thead, #studentsTable tbody tr {
+            display: table;
+            width: 100%;
+            table-layout: fixed;
+        }
+        /* Custom scrollbar style */
+        #studentsTableBody::-webkit-scrollbar {
+            width: 8px;
+        }
+        #studentsTableBody::-webkit-scrollbar-thumb {
+            background-color: #d1d5db; 
+            border-radius: 10px;
+        }
+    </style>
+</head>
+<body class="min-h-screen">
+
+    <div id="app" class="p-4 sm:p-8 max-w-5xl mx-auto">
+        
+        <!-- Header and Title -->
+        <header class="bg-white shadow-xl rounded-xl p-4 mb-6">
+            <h1 class="text-3xl font-extrabold text-gray-800 flex items-center">
+                <i data-lucide="notebook-tabs" class="w-8 h-8 mr-3 text-primary"></i>
+                Daily Course Attendance Register
+            </h1>
+            <p class="text-sm text-gray-500 mt-1">Check the box if the student is **Present**. Unchecked means Absent. Use the button below to download the attendance file.</p>
+        </header>
+
+        <!-- Course and Date Selector -->
+        <div class="bg-white p-4 rounded-xl shadow-lg mb-6 grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
+            
+            <div class="md:col-span-1">
+                <label for="dateSelector" class="block text-xs font-medium text-gray-500 mb-1">Select Date</label>
+                <input type="date" id="dateSelector" onchange="loadAndRenderAttendance()"
+                       class="w-full p-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary transition shadow-sm font-semibold">
+            </div>
+
+            <div class="md:col-span-1">
+                <label for="courseSelector" class="block text-xs font-medium text-gray-500 mb-1">Select Course</label>
+                <select id="courseSelector" onchange="loadAndRenderAttendance()"
+                        class="w-full p-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary transition shadow-sm font-semibold">
+                    <!-- Options populated by JavaScript -->
+                </select>
+            </div>
+            
+            <div class="relative md:col-span-1">
+                <label for="searchFilter" class="block text-xs font-medium text-gray-500 mb-1">Filter Students</label>
+                <i data-lucide="search" class="w-4 h-4 absolute left-3 top-1/2 mt-[6px] transform -translate-y-1/2 text-gray-400"></i>
+                <input type="text" id="searchFilter" onkeyup="filterAndRenderStudents()" placeholder="Name or ID..."
+                       class="w-full p-2 pl-9 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary transition shadow-sm">
+            </div>
+
+            <div class="md:col-span-1">
+                <button onclick="exportAttendanceToCSV()"
+                        class="w-full flex items-center justify-center bg-green-600 text-white font-semibold py-2 px-4 rounded-lg hover:bg-green-700 transition shadow-md transform active:scale-95">
+                    <i data-lucide="download" class="w-4 h-4 mr-2"></i>
+                    Export CSV
+                </button>
+            </div>
+        </div>
+        
+        <!-- Student Table -->
+        <div class="bg-white rounded-xl shadow-xl overflow-hidden border border-gray-200">
+            
+            <table id="studentsTable" class="min-w-full divide-y divide-gray-200">
+                <thead class="bg-gray-50">
+                    <tr>
+                        <th class="px-3 sm:px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider w-1/4">ID</th>
+                        <th class="px-3 sm:px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider w-1/2">Name</th>
+                        <th class="px-3 sm:px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider w-1/4">Present</th>
+                    </tr>
+                </thead>
+                <tbody id="studentsTableBody" class="bg-white divide-y divide-gray-100">
+                    <!-- Student rows will be inserted here by JavaScript -->
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Notification Bar (for saving) -->
+        <div id="notification" class="fixed bottom-4 left-1/2 transform -translate-x-1/2 bg-primary text-white px-4 py-2 rounded-lg shadow-lg opacity-0 transition-opacity duration-300 font-semibold">
+            Attendance saved!
+        </div>
+
+    </div>
+
+    <script>
+        // --- Configuration and Data ---
+        const LOCAL_STORAGE_KEY_STUDENTS = 'uniStudentsList';
+        const LOCAL_STORAGE_KEY_ATTENDANCE = 'uniDailyAttendanceRecords';
+        const TOTAL_STUDENTS = 130;
+        
+        // The list of courses for the class
+        const COURSES = [
+            { id: 'CS-101', name: 'Intro to Programming' },
+            { id: 'MATH-102', name: 'Calculus I' },
+            { id: 'PHYS-103', name: 'Physics for Engineers' },
+            { id: 'ENGL-104', name: 'Academic Writing' },
+            { id: 'ELEC-205', name: 'Digital Logic Design' },
+            { id: 'ECON-106', name: 'Microeconomics' }
+        ];
+
+        let students = []; // Holds the fixed list of 130 students
+        // This structure stores all attendance records: { 'YYYY-MM-DD': { 'COURSE-ID': { 'STUDENT-ID': 'P' | 'A' } } }
+        let attendanceRecords = {}; 
+
+        // --- Utility Functions ---
+
+        /** Generates a list of mock students. */
+        function generateMockStudents() {
+            const names = [
+                "Alex Johnson", "Maya Sharma", "Chris Lee", "Priya Patel", "Jordan Hall", 
+                "Sam O'Connell", "Zoe Carter", "Ben Rodriguez", "Luna Chen", "Kai Taylor", 
+                "Eva Wilson", "Liam Clark", "Aisha Khan", "Noah Green", "Isla Brown"
+            ];
+            const mockData = [];
+
+            for (let i = 1; i <= TOTAL_STUDENTS; i++) {
+                const studentId = `2024${String(i).padStart(3, '0')}`;
+                const nameIndex = (i - 1) % names.length;
+                
+                mockData.push({
+                    id: studentId,
+                    name: names[nameIndex] + " " + String(Math.floor(i / names.length) + 1).padStart(2, '0')
+                });
+            }
+            return mockData.sort((a, b) => a.id.localeCompare(b.id));
+        }
+
+        /** Loads all data from localStorage. */
+        function loadData() {
+            // Load Student List
+            const storedStudents = localStorage.getItem(LOCAL_STORAGE_KEY_STUDENTS);
+            if (storedStudents) {
+                try {
+                    students = JSON.parse(storedStudents);
+                } catch (e) {
+                    console.error("Error parsing stored student data. Regenerating mock list.", e);
+                    students = generateMockStudents();
+                }
+            } else {
+                students = generateMockStudents();
+                localStorage.setItem(LOCAL_STORAGE_KEY_STUDENTS, JSON.stringify(students));
+            }
+            
+            // Load Attendance Records
+            const storedRecords = localStorage.getItem(LOCAL_STORAGE_KEY_ATTENDANCE);
+            if (storedRecords) {
+                try {
+                    attendanceRecords = JSON.parse(storedRecords);
+                } catch (e) {
+                    console.error("Error parsing stored attendance records. Starting fresh.", e);
+                    attendanceRecords = {};
+                }
+            }
+        }
+
+        /** Saves the attendance records to localStorage. */
+        function saveAttendanceRecords() {
+            localStorage.setItem(LOCAL_STORAGE_KEY_ATTENDANCE, JSON.stringify(attendanceRecords));
+            showNotification('Attendance saved successfully!');
+        }
+
+        /** Shows a temporary notification message. */
+        function showNotification(message) {
+            const notification = document.getElementById('notification');
+            notification.textContent = message;
+            notification.classList.remove('opacity-0');
+            
+            setTimeout(() => {
+                notification.classList.add('opacity-0');
+            }, 2000);
+        }
+        
+        /** Formats date input to YYYY-MM-DD string. */
+        function formatDate(date) {
+            return date.toISOString().split('T')[0];
+        }
+
+        /** Initializes the course selector and date to today. */
+        function setupControls() {
+            const courseSelector = document.getElementById('courseSelector');
+            courseSelector.innerHTML = COURSES.map(c => 
+                `<option value="${c.id}">${c.id}: ${c.name}</option>`
+            ).join('');
+
+            const today = formatDate(new Date());
+            const dateSelector = document.getElementById('dateSelector');
+            dateSelector.value = today;
+            dateSelector.max = today; // Prevent selecting future dates
+        }
+
+        // --- Core Logic ---
+
+        /** Sets the attendance for a specific student using the checkbox state. */
+        window.handleCheckboxChange = (checkboxElement, studentId) => {
+            const date = document.getElementById('dateSelector').value;
+            const courseId = document.getElementById('courseSelector').value;
+
+            if (!date || !courseId) {
+                // IMPORTANT: Use console error instead of alert for non-breaking issues in a collaborative env
+                console.error('Please select both a valid date and a course before marking attendance.');
+                checkboxElement.checked = !checkboxElement.checked; // Revert the visual change
+                return;
+            }
+            
+            // Determine the mark: 'P' if checked, 'A' if unchecked
+            const mark = checkboxElement.checked ? 'P' : 'A';
+
+            // Ensure the date and course structures exist
+            if (!attendanceRecords[date]) {
+                attendanceRecords[date] = {};
+            }
+            if (!attendanceRecords[date][courseId]) {
+                attendanceRecords[date][courseId] = {};
+            }
+            
+            // Set the attendance mark ('P' or 'A')
+            attendanceRecords[date][courseId][studentId] = mark;
+            saveAttendanceRecords();
+            
+            // Update visual feedback text instantly
+            const statusText = document.getElementById(`status-text-${studentId}`);
+            if (statusText) {
+                 statusText.textContent = mark === 'P' ? 'PRESENT' : 'ABSENT';
+                 statusText.className = mark === 'P' 
+                     ? 'text-sm font-semibold text-green-600' 
+                     : 'text-sm font-semibold text-red-600';
+            }
+        };
+
+
+        /** Renders all students based on the current course/date/filter settings. */
+        window.loadAndRenderAttendance = () => {
+            const date = document.getElementById('dateSelector').value;
+            const courseId = document.getElementById('courseSelector').value;
+
+            if (!date || !courseId) {
+                document.getElementById('studentsTableBody').innerHTML = '<tr><td colspan="3" class="text-center p-4 text-gray-500">Please select a date and course.</td></tr>';
+                return;
+            }
+
+            // Get attendance for the selected date/course, default to empty object
+            const dailyCourseRecords = attendanceRecords[date]?.[courseId] || {};
+            
+            // Apply the search filter before rendering
+            filterAndRenderStudents(dailyCourseRecords);
+        };
+
+        /** Applies search filter to the student list and calls the final renderer. */
+        window.filterAndRenderStudents = (dailyCourseRecords = null) => {
+            const searchText = document.getElementById('searchFilter').value.toLowerCase().trim();
+            
+            // If the daily records haven't been passed (i.e., called from filter input), load them now.
+            if (dailyCourseRecords === null) {
+                const date = document.getElementById('dateSelector').value;
+                const courseId = document.getElementById('courseSelector').value;
+                dailyCourseRecords = attendanceRecords[date]?.[courseId] || {};
+            }
+
+            const filteredStudents = students.filter(student => 
+                student.name.toLowerCase().includes(searchText) ||
+                student.id.includes(searchText)
+            );
+
+            // Now render the filtered list
+            renderStudentTable(filteredStudents, dailyCourseRecords);
+        };
+
+
+        /** Renders the complete filtered table rows. */
+        function renderStudentTable(studentList, dailyCourseRecords) {
+            const tableBody = document.getElementById('studentsTableBody');
+            tableBody.innerHTML = ''; // Clear existing rows
+
+            if (studentList.length === 0) {
+                 tableBody.innerHTML = '<tr><td colspan="3" class="text-center p-6 text-gray-500 font-semibold">No students match your search filter.</td></tr>';
+                 return;
+            }
+
+            studentList.forEach(student => {
+                const currentMark = dailyCourseRecords[student.id] || 'A'; // Default to Absent if no record
+                const isPresent = currentMark === 'P';
+                
+                const row = tableBody.insertRow();
+                row.id = `row-${student.id}`;
+                row.classList.add('hover:bg-blue-50', 'transition');
+                
+                // Student ID Cell
+                const idCell = row.insertCell();
+                idCell.classList.add('px-3', 'sm:px-6', 'py-3', 'whitespace-nowrap');
+                idCell.innerHTML = `<span class="text-sm font-mono text-gray-900">${student.id}</span>`;
+
+                // Name Cell
+                const nameCell = row.insertCell();
+                nameCell.classList.add('px-3', 'sm:px-6', 'py-3', 'whitespace-nowrap');
+                nameCell.innerHTML = `<span class="text-sm font-medium text-gray-900">${student.name}</span>`;
+
+                // Action Cell (Checkbox and Status Text)
+                const actionCell = row.insertCell();
+                actionCell.classList.add('px-3', 'sm:px-6', 'py-1', 'text-center', 'whitespace-nowrap');
+                
+                // Determine the text color for visual feedback
+                const statusColorClass = isPresent ? 'text-green-600' : 'text-red-600';
+                const statusText = isPresent ? 'PRESENT' : 'ABSENT';
+
+                actionCell.innerHTML = `
+                    <div class="flex items-center justify-center space-x-4">
+                        <input type="checkbox" id="check-${student.id}" 
+                               data-student-id="${student.id}" 
+                               ${isPresent ? 'checked' : ''}
+                               onchange="handleCheckboxChange(this, '${student.id}')"
+                               class="w-6 h-6 text-primary border-gray-300 rounded focus:ring-primary transition duration-150 ease-in-out cursor-pointer">
+                        <label for="check-${student.id}" id="status-text-${student.id}" class="text-sm font-semibold ${statusColorClass} hidden sm:block">
+                            ${statusText}
+                        </label>
+                    </div>
+                `;
+            });
+            // Re-render icons
+            lucide.createIcons();
+        }
+
+        // --- CSV Export Logic ---
+
+        /** Exports the attendance data for the currently selected date and course to a CSV file. */
+        window.exportAttendanceToCSV = () => {
+            const date = document.getElementById('dateSelector').value;
+            const courseId = document.getElementById('courseSelector').value;
+            const courseName = COURSES.find(c => c.id === courseId)?.name || courseId;
+
+            if (!date || !courseId) {
+                console.error('Export Failed: Please select a valid Date and Course before exporting.');
+                return;
+            }
+
+            const dailyCourseRecords = attendanceRecords[date]?.[courseId] || {};
+
+            // 1. Define the CSV Header
+            let csvContent = `"Attendance Report for ${courseName} on ${date}"\n`;
+            csvContent += "Student ID,Student Name,Attendance Status\n";
+
+            // 2. Iterate through all students to get their status
+            students.forEach(student => {
+                // Get mark: 'P' or 'A'. Default to 'A' if not explicitly marked 'P'.
+                const mark = dailyCourseRecords[student.id] || 'A'; 
+                const status = mark === 'P' ? 'Present' : 'Absent';
+                
+                // Clean the name (handle embedded quotes and commas)
+                const studentNameClean = student.name.replace(/"/g, '""'); 
+
+                // Add row: ID, Name, Status
+                csvContent += `${student.id},"${studentNameClean}",${status}\n`;
+            });
+
+            // 3. Create a Blob and download link
+            const filename = `Attendance_Report_${courseId}_${date}.csv`;
+            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+            
+            // 4. Trigger the download
+            const link = document.createElement("a");
+            if (link.download !== undefined) { 
+                // Feature detection for download attribute
+                const url = URL.createObjectURL(blob);
+                link.setAttribute("href", url);
+                link.setAttribute("download", filename);
+                link.style.visibility = 'hidden';
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                URL.revokeObjectURL(url); // Clean up
+            } else {
+                // Fallback for older browsers
+                console.error("Your browser does not support automatic downloads.");
+            }
+        };
+
+        // --- Initialization ---
+
+        window.onload = () => {
+            loadData();
+            setupControls();
+            loadAndRenderAttendance(); // Initial render based on today's date and first course
+        };
+    </script>
+</body>
+</html>
+
